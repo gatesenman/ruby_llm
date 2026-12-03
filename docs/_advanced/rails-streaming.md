@@ -72,7 +72,7 @@ class ChatStreamJob < ApplicationJob
 end
 ```
 
-Each chunk a persisted chat streams knows its record: `chunk.message` is the assistant message it belongs to, and `chunk.broadcast` appends it to that message on the page. When the run ends, the chat's page refreshes. With broadcasting off, `chunk.broadcast` raises `RubyLLM::ConfigurationError` and says how to turn it on.
+Each chunk a persisted chat streams knows its record: `chunk.message` is the assistant message it belongs to, and `chunk.broadcast` appends it to that message on the page. When the run ends, the chat's page refreshes. On turbo-rails 2.0.21 and later the refresh carries no request id, so it also reaches the page whose request made the change. On earlier versions the keyword is omitted so the refresh still arrives on the chat stream. With broadcasting off, `chunk.broadcast` raises `RubyLLM::ConfigurationError` and says how to turn it on.
 
 ```erb
 <%# app/views/chats/show.html.erb %>

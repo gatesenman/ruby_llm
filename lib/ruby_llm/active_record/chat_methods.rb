@@ -993,7 +993,7 @@ module RubyLLM
         record_reply_error(e)
         raise
       ensure
-        broadcast_refresh_to(self, request_id: nil) if broadcasts_messages?
+        broadcast_refresh_to(self, **MessageBroadcasting.refresh_broadcast_options) if broadcasts_messages?
       end
 
       # Queues +message+ in the chat's +ruby_llm_queued_messages+ table, as

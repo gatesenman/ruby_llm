@@ -26,11 +26,30 @@ module RubyLLM
         defined?(::Turbo::Broadcastable) && defined?(::ActionCable) ? true : false
       end
 
+      # turbo-rails 2.0.21 added keywords to
+      # Turbo::Broadcastable#broadcast_refresh_to. Older versions treat a
+      # trailing hash as another streamable, so `request_id: nil` would send
+      # the refresh to "<chat gid>:request_id" and no page would receive it.
+      def self.refresh_broadcast_options # :nodoc:
+        refresh_supports_request_id? ? { request_id: nil } : {}
+      end
+
+      def self.refresh_supports_request_id? # :nodoc:
+        return false unless defined?(::Turbo::Broadcastable)
+
+        method = ::Turbo::Broadcastable.instance_method(:broadcast_refresh_to)
+        method.parameters.any? { |kind, name| kind == :keyrest || name == :request_id }
+      rescue NameError
+        false
+      end
+
       included do
         after_create_commit -> { broadcast_append_to chat_association }, if: :streaming_placeholder?
         after_update_commit -> { broadcast_replace_to chat_association }, if: :broadcasting?
         after_destroy_commit -> { broadcast_remove_to chat_association }, if: :broadcasting?
-        after_commit -> { broadcast_refresh_to chat_association, request_id: nil }, if: :broadcasting?
+        after_commit lambda {
+          broadcast_refresh_to chat_association, **MessageBroadcasting.refresh_broadcast_options
+        }, if: :broadcasting?
       end
 
       class_methods do

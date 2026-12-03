@@ -126,6 +126,32 @@ RSpec.describe RubyLLM::ActiveRecord::MessageBroadcasting do
       tag = Turbo.with_request_id('the-page-that-sent-it') { view.turbo_stream_refresh_tag(request_id: nil) }
       expect(tag).to eq('<turbo-stream action="refresh"></turbo-stream>')
     end
+
+    it 'keeps the refresh on the chat stream when broadcast_refresh_to takes no keywords' do
+      # turbo-rails <= 2.0.20 treated a trailing hash as another streamable, so
+      # `request_id: nil` would broadcast to "<chat gid>:request_id".
+      allow(described_class).to receive(:refresh_supports_request_id?).and_return(false)
+      sent = broadcasts
+      BroadcastChat.prepend(Module.new do
+        def broadcast_refresh_to(*streamables)
+          Thread.current[:old_refresh_streamables] = streamables
+          super
+        end
+      end)
+      BroadcastMessage.prepend(Module.new do
+        def broadcast_refresh_to(*streamables)
+          Thread.current[:old_refresh_streamables] = streamables
+          super
+        end
+      end)
+
+      chat = BroadcastChat.create!(model: model_for(:openai))
+      chat.add_message(role: :user, content: 'Hi')
+
+      expect(Thread.current[:old_refresh_streamables]).to eq([chat])
+      expect(sent.select { |action, *| action == :broadcast_refresh_to })
+        .to eq([[:broadcast_refresh_to, [chat], {}]])
+    end
   end
 
   context 'with turbo-rails and Action Cable loaded' do
@@ -202,5 +228,15 @@ RSpec.describe RubyLLM::ActiveRecord::MessageBroadcasting do
 
   it 'declares the attachments itself' do
     expect(Message.reflect_on_attachment(:attachments)).to be_present
+  end
+
+  it 'detects whether Turbo::Broadcastable#broadcast_refresh_to accepts request_id' do
+    expect(described_class.refresh_supports_request_id?).to eq(
+      Turbo::Broadcastable.instance_method(:broadcast_refresh_to)
+                           .parameters.any? { |kind, name| kind == :keyrest || name == :request_id }
+    )
+    expect(described_class.refresh_broadcast_options).to eq(
+      described_class.refresh_supports_request_id? ? { request_id: nil } : {}
+    )
   end
 end
